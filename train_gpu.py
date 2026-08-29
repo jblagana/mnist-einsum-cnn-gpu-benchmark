@@ -9,6 +9,12 @@ torch.manual_seed(0)
 import numpy as np
 np.random.seed(0)
 
+from gpu_select import pick_single, restrict_to
+
+# Auto-pick an idle GPU (queries nvidia-smi for live mem/util) instead of
+# guessing. Must happen BEFORE torch initializes the CUDA context.
+_best = pick_single()          # single most-idle free card
+restrict_to([_best])
 device = "cuda" if torch.cuda.is_available() else "cpu"
 print("torch:", torch.__version__, "| device:", device,
       f"| gpu: {torch.cuda.get_device_name(0) if device=='cuda' else 'n/a'}", flush=True)

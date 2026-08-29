@@ -2,26 +2,37 @@
 
 The hand-written [einsum CNN](https://github.com/jblagana/mnist-einsum-cnn)
 (23,946 params, no `nn.Conv2d` — convolutions written with `torch.einsum`)
-trained on **CPU vs GPU** with identical logic, to measure the speedup.
+trained on **CPU vs GPU vs multi-GPU** with identical logic, to measure the
+speedup.
+
+GPUs are **auto-selected at runtime** from live `nvidia-smi` memory + utilization
+(`gpu_select.py`) — no hard-coded `CUDA_VISIBLE_DEVICES`. On this shared 8×A100
+box only 2 cards were idle, so the scripts picked exactly those.
 
 ## Results
 
-| Device | Total train time | Final test acc |
-|--------|-----------------|----------------|
-| CPU | **201.86 s** | 96.12% |
-| GPU (NVIDIA A100-SXM4-40GB) | **19.58 s** | 96.12% |
+| Config | Cards | Total train time | Final test acc |
+|--------|-------|-----------------|----------------|
+| CPU | — | **201.86 s** | 96.12% |
+| GPU, 1 card (auto-picked idle) | 1 | **17.07 s** | 96.12% |
+| GPU, 2 cards, same batch (auto-picked free) | 2 | **82.92 s** | 96.11% |
 
-**Speedup: ~10.3×** — losses match to 4 decimals, accuracies within 0.03pp.
+- **CPU → 1 GPU: ~11.8× faster.**
+- **1 GPU → 2 GPUs: ~4.9× slower** — the net is too small to amortize
+  DataParallel scatter/gather/all-reduce overhead.
 
-Full per-epoch table: [`BENCHMARK.md`](BENCHMARK.md).
+Full per-epoch tables + the "why more GPUs lost" analysis: [`BENCHMARK.md`](BENCHMARK.md).
 
 ## Files
 
 | File | What it is |
 |------|-----------|
 | `train_cpu.py` | CPU baseline — exact copy of the original repo logic + timing |
-| `train_gpu.py` | GPU version — identical logic + `device="cuda"`, `pin_memory=True`, `non_blocking=True`, `num_workers=4` |
-| `BENCHMARK.md` | Full benchmark tables (totals + per-epoch) |
+| `train_gpu.py` | 1-GPU — auto-picks the single most-idle free card |
+| `train_multi_gpu.py` | DataParallel over all free cards, scaled batch (128/card) |
+| `train_multi_gpu_samebatch.py` | DataParallel over free cards, batch kept at 128 (fair comparison) |
+| `gpu_select.py` | Live `nvidia-smi` free-GPU detection + `CUDA_VISIBLE_DEVICES` restriction |
+| `BENCHMARK.md` | Full benchmark tables (totals + per-epoch) + multi-GPU analysis |
 
 ## Run
 
@@ -31,17 +42,21 @@ pip install torch torchvision
 # CPU baseline
 python train_cpu.py
 
-# GPU (pick an idle card)
-CUDA_VISIBLE_DEVICES=0 python train_gpu.py
+# 1 GPU — auto-picks an idle card (no env var needed)
+python train_gpu.py
+
+# Multi-GPU — auto-picks only the cards that are actually free
+python train_multi_gpu_samebatch.py
 ```
 
-Both scripts print per-epoch loss/accuracy and wall-clock time, and evaluate
-on the 10k test set at the end.
+To force specific cards, set `CUDA_VISIBLE_DEVICES` yourself — the scripts detect
+that and trust it rather than overriding. Tune the "free" threshold with
+`GPU_MAX_MEM_MB` (default 2048) and `GPU_MAX_UTIL_PCT` (default 10).
 
 ## Setup notes
 
-- Torch `2.13.0+cu126` (CUDA build) — the CPU-only `+cpu` wheel must be
-  replaced for `torch.cuda.is_available()` to return `True`.
-- GPU pinned with `CUDA_VISIBLE_DEVICES=0` (A100-SXM4-40GB, driver 580.159.03).
+- Torch `2.13.0+cu126` (CUDA build) — the CPU-only `+cpu` wheel must be replaced
+  for `torch.cuda.is_available()` to return `True`.
+- Hardware: 8× NVIDIA A100-SXM4-40GB, driver 580.159.03.
 - Seed 0, Adam lr=1e-3, batch 128, 5 epochs — same hyperparameters as the
-  original repo, so the two runs are directly comparable.
+  original repo, so the runs are directly comparable.

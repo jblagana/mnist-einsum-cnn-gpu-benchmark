@@ -6,19 +6,20 @@ trained on **CPU vs GPU vs multi-GPU** with identical logic, to measure the
 speedup.
 
 GPUs are **auto-selected at runtime** from live `nvidia-smi` memory + utilization
-(`gpu_select.py`) — no hard-coded `CUDA_VISIBLE_DEVICES`. On this shared 8×A100
-box only 2 cards were idle, so the scripts picked exactly those.
+(`gpu_select.py`) — no hard-coded `CUDA_VISIBLE_DEVICES`. The free cards on this
+shared 8×A100 box change over time, so the scripts pick exactly the idle ones
+(3 cards were free for this run).
 
 ## Results
 
 | Config | Cards | Total train time | Final test acc |
 |--------|-------|-----------------|----------------|
-| CPU | — | **201.86 s** | 96.12% |
-| GPU, 1 card (auto-picked idle) | 1 | **17.07 s** | 96.12% |
-| GPU, 2 cards, same batch (auto-picked free) | 2 | **82.92 s** | 96.11% |
+| CPU | — | **188.79 s** | 96.12% |
+| GPU, 1 card (auto-picked idle) | 1 | **17.95 s** | 96.12% |
+| GPU, 3 cards, same batch (auto-picked free) | 3 | **88.77 s** | 96.11% |
 
-- **CPU → 1 GPU: ~11.8× faster.**
-- **1 GPU → 2 GPUs: ~4.9× slower** — the net is too small to amortize
+- **CPU → 1 GPU: ~10.5× faster.**
+- **1 GPU → 3 GPUs: ~4.9× slower** — the net is too small to amortize
   DataParallel scatter/gather/all-reduce overhead.
 
 Full per-epoch tables + the "why more GPUs lost" analysis: [`BENCHMARK.md`](BENCHMARK.md).
